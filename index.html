@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f26a00">
+<title>MotoDjo · Djorobité</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* MotoDjo v2 : carte + GPS. Tout ce qui est marqué SUPPOSÉ est à valider. */
+:root{--or:#f26a00;--ink:#1b1309;--mut:#6d5a45;--bg:#fff7ee;--line:#efdcc6;--gr:#0d8a4f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:16px/1.45 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+header{background:var(--or);padding:calc(env(safe-area-inset-top) + 10px) 14px 0;z-index:1000}
+.brand{display:flex;justify-content:space-between;align-items:center}
+.brand b{font-size:24px;font-weight:800}
+.tag{font-size:12px;background:var(--ink);color:#fff;padding:3px 9px;border-radius:99px}
+.tabs{display:flex;gap:6px;margin-top:10px}
+.tabs button{flex:1;min-height:44px;border:0;border-radius:12px 12px 0 0;font:700 15px Archivo,sans-serif;background:rgba(0,0,0,.12);color:var(--ink)}
+.tabs button[aria-selected=true]{background:var(--bg)}
+#map{flex:1;min-height:0;background:#e9e2d6}
+.sheet{background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.15);padding:14px 16px calc(env(safe-area-inset-bottom) + 14px);z-index:1000;max-height:58vh;overflow:auto}
+.hint{font-size:14px;color:var(--mut);margin:0 0 8px}
+.pts{display:grid;gap:6px;margin-bottom:10px}
+.pt{display:flex;gap:10px;align-items:center;border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-height:48px;background:#fff;font:inherit;text-align:left;width:100%}
+.pt.on{border-color:var(--or)}
+.pt i{width:14px;height:14px;border-radius:50%;flex:none}
+.pt span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt small{color:var(--mut)}
+.price{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 2px}
+.price b{font-size:40px;font-weight:800;white-space:nowrap}
+.price small{font-size:16px}
+.btn{display:block;width:100%;min-height:52px;border:0;border-radius:14px;font:800 17px Archivo,sans-serif;margin-top:8px;text-align:center;text-decoration:none;line-height:52px;cursor:pointer}
+.go{background:var(--or);color:var(--ink)}.wa{background:var(--gr);color:#fff}.gh{background:#fff;color:var(--ink);border:2px solid var(--line);line-height:48px}
+.btn:disabled{opacity:.4}
+.row{display:flex;gap:8px}.row>*{flex:1}
+input{width:100%;min-height:46px;font:16px Archivo;padding:8px 10px;border:2px solid var(--line);border-radius:12px;margin-top:6px}
+.ride{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px}
+.ride.ok{border-color:var(--gr)}
+.ride .r{font-weight:700}
+.chip{font-size:12px;padding:2px 8px;border-radius:99px;background:#ffe2c7}
+.ok .chip{background:var(--gr);color:#fff}
+.small{font-size:12px;color:var(--mut);margin-top:10px}
+.pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+.moto{font-size:22px;width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;border:3px solid var(--or)}
+.toast{position:fixed;left:50%;top:120px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:12px;z-index:2000;font-size:14px;max-width:90vw}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+ <header>
+  <div class="brand"><b>MotoDjo</b><span class="tag">Djorobité · test</span></div>
+  <div class="tabs"><button id="tc" aria-selected="true">Je suis client</button><button id="td" aria-selected="false">Je suis chauffeur</button></div>
+ </header>
+ <div id="map"></div>
+
+ <section class="sheet" id="cli">
+  <p class="hint" id="hint">Touchez la carte pour choisir votre arrivée.</p>
+  <div class="pts">
+   <button class="pt" id="pA"><i style="background:#1a73e8"></i><span id="lA">Départ : recherche GPS…</span><small>changer</small></button>
+   <button class="pt on" id="pB"><i style="background:var(--or)"></i><span id="lB">Arrivée : touchez la carte</span><small>changer</small></button>
+  </div>
+  <div class="price"><div><div class="hint" style="margin:0">Prix fixe</div><b id="pr">—</b></div><div class="hint" id="km" style="text-align:right"></div></div>
+  <div id="form">
+   <div class="row"><input id="nom" placeholder="Prénom" autocomplete="given-name"><input id="tel" type="tel" placeholder="Téléphone" autocomplete="tel"></div>
+   <button class="btn go" id="send" disabled>Commander la moto</button>
+   <a class="btn wa" id="wa" target="_blank" rel="noopener" hidden>Envoyer aussi par WhatsApp</a>
+  </div>
+  <div id="wait" hidden>
+   <p id="wt" style="font-weight:700;margin:6px 0"></p>
+   <a class="btn wa" id="wa2" target="_blank" rel="noopener">Envoyer par WhatsApp</a>
+   <button class="btn gh" id="cancel">Annuler la course</button>
+  </div>
+  <p class="small">Version d'essai. Prix, numéro WhatsApp et nom sont <b>supposés</b>. Prix = 200 FCFA + 150 FCFA par km de route, minimum 300 FCFA.</p>
+ </section>
+
+ <section class="sheet" id="drv" hidden>
+  <p class="hint" id="dhint">Courses en attente autour de vous.</p>
+  <div id="list"></div>
+  <div class="row"><button class="btn gh" id="demo">+ Course exemple</button><button class="btn gh" id="clr">Tout effacer</button></div>
+  <p class="small">Dans cette version, les demandes passent d'un onglet à l'autre <b>sur le même téléphone</b>. Avec de vrais chauffeurs, le client envoie sa position par WhatsApp (lien Google Maps).</p>
+ </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+{
+/* ===== Réglages SUPPOSÉS ===== */
+const WA_NUM='2250700000000';          // numéro de la centrale (faux)
+const CENTRE=[5.3735,-3.9385];          // Djorobité, position approximative
+const BASE=200, PAR_KM=150, MIN=300, ROUTE=1.3, KMH=20;
+/* ============================= */
+const $=s=>document.getElementById(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=t=>{$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>$('toast').hidden=true,3500)};
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView(CENTRE,16);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const ic=(cls,html='',s=22)=>L.divIcon({className:'',html:`<div class="${cls}">${html}</div>`,iconSize:[s,s],iconAnchor:cls==='pin'?[s/2,s]:[s/2,s/2]});
+const pin=c=>L.divIcon({className:'',html:`<div class="pin" style="background:${c}"></div>`,iconSize:[22,22],iconAnchor:[11,24]});
+
+let A=null,B=null,edit='B',mA,mB,line,meM,moto,myRide=null,anim;
+function dist(p,q){const R=6371,r=Math.PI/180,dl=(q[0]-p[0])*r,dg=(q[1]-p[1])*r,x=Math.sin(dl/2)**2+Math.cos(p[0]*r)*Math.cos(q[0]*r)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function tarif(p,q){const km=dist(p,q)*ROUTE;let f=BASE+PAR_KM*km;f=Math.max(MIN,Math.ceil(f/50)*50);return{km,f,min:Math.max(2,Math.round(km/KMH*60))}}
+const gmaps=p=>`https://maps.google.com/?q=${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+const fmt=p=>p[0].toFixed(5)+', '+p[1].toFixed(5);
+
+function setPt(w,p,label){
+  if(w==='A'){A=p;mA?mA.setLatLng(p):mA=L.marker(p,{icon:pin('#1a73e8'),draggable:true}).addTo(map).on('dragend',e=>setPt('A',[e.target.getLatLng().lat,e.target.getLatLng().lng],'Point choisi'));$('lA').textContent='Départ : '+(label||'Point choisi sur la carte')}
+  else{B=p;mB?mB.setLatLng(p):mB=L.marker(p,{icon:pin('#f26a00'),draggable:true}).addTo(map).on('dragend',e=>setPt('B',[e.target.getLatLng().lat,e.target.getLatLng().lng]));$('lB').textContent='Arrivée : '+(label||'Point choisi sur la carte')}
+  maj();
+}
+function maj(){
+  if(line){map.removeLayer(line);line=null}
+  if(A&&B){
+    line=L.polyline([A,B],{color:'#1b1309',weight:4,dashArray:'6 8'}).addTo(map);
+    const t=tarif(A,B);
+    $('pr').innerHTML=`${t.f} <small>FCFA</small>`;
+    $('km').innerHTML=`≈ ${t.km.toFixed(1).replace('.',',')} km<br>≈ ${t.min} min`;
+    $('send').disabled=false;$('hint').textContent='Vérifiez le prix puis commandez. Vous pouvez déplacer les points.';
+    const msg=`Bonjour MotoDjo, je veux une moto.\nDépart : ${gmaps(A)}\nArrivée : ${gmaps(B)}\nPrix annoncé : ${t.f} FCFA (≈${t.km.toFixed(1)} km)\nNom : ${$('nom').value||'-'}\nTél : ${$('tel').value||'-'}`;
+    $('wa').href=$('wa2').href='https://wa.me/'+WA_NUM+'?text='+encodeURIComponent(msg);$('wa').hidden=false;
+  }else{$('pr').textContent='—';$('km').textContent='';$('send').disabled=true;$('wa').hidden=true}
+}
+['nom','tel'].forEach(i=>$(i).addEventListener('input',maj));
+map.on('click',e=>{if(!$('cli').hidden&&!myRide){setPt(edit,[e.latlng.lat,e.latlng.lng]);if(edit==='A'){edit='B';sel()}}});
+function sel(){$('pA').classList.toggle('on',edit==='A');$('pB').classList.toggle('on',edit==='B');$('hint').textContent=edit==='A'?'Touchez la carte pour placer votre départ.':'Touchez la carte pour choisir votre arrivée.'}
+$('pA').onclick=()=>{edit='A';sel()};$('pB').onclick=()=>{edit='B';sel()};
+
+/* GPS */
+let gotGps=false;
+function gps(){
+  if(!navigator.geolocation){noGps('Ce téléphone ne donne pas sa position.');return}
+  navigator.geolocation.watchPosition(p=>{
+    const q=[p.coords.latitude,p.coords.longitude];
+    meM?meM.setLatLng(q):meM=L.marker(q,{icon:ic('me','',18),interactive:false}).addTo(map);
+    if(!gotGps){gotGps=true;if(!A)setPt('A',q,'Ma position (GPS)');map.setView(q,16);
+      if(dist(q,CENTRE)>3)toast('Vous semblez hors de Djorobité : le test est prévu pour ce quartier.')}
+  },e=>noGps(e.code===1?'Position refusée. Touchez la carte pour placer votre départ.':'GPS indisponible. Touchez la carte pour placer votre départ.'),{enableHighAccuracy:true,maximumAge:10000,timeout:15000});
+}
+function noGps(t){if(!gotGps&&!A){$('lA').textContent='Départ : touchez la carte';edit='A';sel();toast(t)}}
+gps();
+
+/* Courses (même téléphone) */
+const KEY='motodjo2-courses';let mem=[];
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return mem}};
+const save=a=>{mem=a;try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}};
+try{$('nom').value=localStorage.getItem('motodjo-nom')||'';$('tel').value=localStorage.getItem('motodjo-tel')||''}catch(e){}
+$('send').onclick=()=>{
+  if(!A||!B)return;
+  try{localStorage.setItem('motodjo-nom',$('nom').value);localStorage.setItem('motodjo-tel',$('tel').value)}catch(e){}
+  const t=tarif(A,B);
+  myRide={id:Date.now().toString(36),A,B,f:t.f,km:t.km,nom:$('nom').value.trim(),tel:$('tel').value.trim(),ts:Date.now(),st:'attente'};
+  save([myRide,...load()]);etat();
+};
+$('cancel').onclick=()=>{if(myRide)save(load().filter(r=>r.id!==myRide.id));myRide=null;stopMoto();etat()};
+function etat(){
+  $('form').hidden=!!myRide;$('wait').hidden=!myRide;
+  if(!myRide)return;
+  const r=load().find(x=>x.id===myRide.id);
+  if(!r){myRide=null;etat();return}
+  if(r.st==='attente'){$('wt').textContent='Demande envoyée. On cherche un chauffeur… (pour l\'essai, acceptez-la dans « Je suis chauffeur »)'}
+  else{$('wt').textContent=`${r.chauf} arrive en moto ! Préparez ${r.f} FCFA.`;startMoto(r)}
+}
+function startMoto(r){
+  if(anim)return;
+  let p=r.pos||[r.A[0]+0.006,r.A[1]-0.005];
+  moto=L.marker(p,{icon:ic('moto','🏍',34)}).addTo(map);
+  map.fitBounds([p,r.A],{padding:[60,60]});
+  anim=setInterval(()=>{const d=dist(p,r.A);
+    if(d<0.03){clearInterval(anim);$('wt').textContent=`${r.chauf} est arrivé à votre point de départ.`;return}
+    p=[p[0]+(r.A[0]-p[0])*0.12,p[1]+(r.A[1]-p[1])*0.12];moto.setLatLng(p);
+    $('wt').textContent=`${r.chauf} arrive : environ ${Math.max(1,Math.round(d/KMH*60))} min (${Math.round(d*1000)} m).`},1500);
+}
+function stopMoto(){clearInterval(anim);anim=null;if(moto){map.removeLayer(moto);moto=null}}
+
+/* Chauffeur */
+let dLayer=L.layerGroup();
+function liste(){
+  const a=load();dLayer.clearLayers();
+  $('dhint').textContent=a.filter(r=>r.st==='attente').length?'Courses en attente autour de vous :':'Aucune course en attente pour le moment.';
+  $('list').innerHTML=a.map(r=>`<div class="ride${r.st==='ok'?' ok':''}">
+   <div style="display:flex;justify-content:space-between;gap:8px"><span class="chip">${r.st==='ok'?'Acceptée':'En attente'}${r.ex?' · exemple':''}</span><b>${r.f} FCFA</b></div>
+   <div class="r">${r.km.toFixed(1).replace('.',',')} km · ${esc(r.nom||'Client')} ${r.tel?'· '+esc(r.tel):''}</div>
+   <div class="row"><a class="btn gh" href="${gmaps(r.A)}" target="_blank" rel="noopener">Voir départ</a>${r.st==='attente'?`<button class="btn go" data-ok="${esc(r.id)}">Accepter</button>`:''}</div></div>`).join('');
+  a.forEach(r=>{L.marker(r.A,{icon:pin('#1a73e8')}).addTo(dLayer);L.marker(r.B,{icon:pin('#f26a00')}).addTo(dLayer);L.polyline([r.A,r.B],{color:r.st==='ok'?'#0d8a4f':'#1b1309',weight:3,dashArray:'6 8'}).addTo(dLayer)});
+}
+$('list').addEventListener('click',e=>{const id=e.target.dataset.ok;if(!id)return;
+  const pos=meM?[meM.getLatLng().lat,meM.getLatLng().lng]:null;
+  save(load().map(r=>r.id===id?{...r,st:'ok',chauf:'Koffi (exemple)',pos:pos&&dist(pos,r.A)<5&&dist(pos,r.A)>0.2?pos:null}:r));liste();toast('Course acceptée. Le client voit votre moto arriver.')});
+$('demo').onclick=()=>{const c=map.getCenter(),j=()=>(Math.random()-.5)*0.012;
+  const a=[c.lat+j(),c.lng+j()],b=[c.lat+j(),c.lng+j()],t=tarif(a,b);
+  save([{id:Date.now().toString(36),A:a,B:b,f:t.f,km:t.km,nom:['Awa','Yao','Fatou','Ibrahim'][Math.random()*4|0],tel:'07 00 00 00 00',ts:Date.now(),st:'attente',ex:true},...load()]);liste()};
+$('clr').onclick=()=>{save([]);myRide=null;stopMoto();liste();etat()};
+
+function tab(w){
+  $('tc').setAttribute('aria-selected',w==='c');$('td').setAttribute('aria-selected',w==='d');
+  $('cli').hidden=w!=='c';$('drv').hidden=w!=='d';
+  [mA,mB,line,moto].forEach(l=>l&&(w==='c'?l.addTo(map):map.removeLayer(l)));
+  if(w==='d'){dLayer.addTo(map);liste()}else{map.removeLayer(dLayer);etat()}
+  setTimeout(()=>map.invalidateSize(),50);
+}
+$('tc').onclick=()=>tab('c');$('td').onclick=()=>tab('d');
+addEventListener('storage',e=>{if(e.key===KEY){$('drv').hidden?etat():liste()}});
+setTimeout(()=>map.invalidateSize(),200);
+}
+</script>
+</body>
+</html>
